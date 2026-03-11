@@ -1,0 +1,35 @@
+{
+  "model_config": {
+    "vocab_size": 512,
+    "context_length": 64,
+    "d_model": 96,
+    "num_layers": 2,
+    "num_heads": 4,
+    "d_ff": 256,
+    "rope_theta": 10000.0,
+    "rmsnorm_eps": 1e-05
+  },
+  "train_config": {
+    "batch_size": 8,
+    "train_steps": 40,
+    "eval_interval": 10,
+    "eval_batches": 5,
+    "log_interval": 5,
+    "max_learning_rate": 0.0005,
+    "min_learning_rate": 5e-05,
+    "warmup_iters": 5,
+    "weight_decay": 0.01,
+    "beta1": 0.9,
+    "beta2": 0.95,
+    "eps": 1e-08,
+    "max_grad_norm": 1.0,
+    "seed": 42,
+    "sample_prompt": "Once upon a time",
+    "sample_every": 20,
+    "sample_max_new_tokens": 32,
+    "temperature": 0.8,
+    "top_p": 0.95,
+    "device": "cpu"
+  },
+  "data_dir": "data/tinystories_smoke"
+}

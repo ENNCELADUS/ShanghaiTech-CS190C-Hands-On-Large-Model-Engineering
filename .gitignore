@@ -173,3 +173,10 @@ cython_debug/
 assignments/assignment_1.bak/
 assignments/**/runs/
 wandb/
+
+# Large files
+*.pt
+*.pdf
+*.safetensors
+*.ckpt
+*_5M.txt

@@ -245,6 +245,8 @@ def train_model(
     train_config: TrainConfig,
 ) -> dict[str, object]:
     model = MinimalTransformerLM(model_config).to(train_config.device)
+    
+    # 1. 初始化优化器 (Optimizer)
     optimizer = torch.optim.AdamW(
         model.parameters(),
         lr=train_config.max_learning_rate,
@@ -258,6 +260,7 @@ def train_model(
     best_valid_loss = math.inf
 
     for step in range(1, train_config.steps + 1):
+        # 2. 学习率调度 (Learning Rate Schedule)
         lr = get_lr_cosine_schedule(
             it=step - 1,
             max_learning_rate=train_config.max_learning_rate,
@@ -268,24 +271,37 @@ def train_model(
         for group in optimizer.param_groups:
             group["lr"] = lr
 
+        # 3. 数据采样: 从训练分布中随机抽取一个 Mini-Batch 的序列片断 (x 为输入，y 为错位一位的实际预测目标)
         x, y = get_batch(
             dataset=train_ids,
             batch_size=train_config.batch_size,
             context_length=model_config.context_length,
             device=train_config.device,
         )
+        
+        # 4. 前向传播 (Forward Pass) & 计算损失 (Loss):
+        # 得到模型的未归一化预测分数 (logits)，并将其和目标 token(y) 使用交叉熵损失函数计算误差
         logits = model(x)
         loss = cross_entropy(inputs=logits.reshape(-1, model_config.vocab_size), targets=y.reshape(-1))
 
+        # 5. 反向传播与优化 (Backward Pass & Optimization):
+        # 必须先清空上一轮累积的旧梯度 (zero_grad)，防止梯度累加影响当前轮次。
         optimizer.zero_grad(set_to_none=True)
+        # 计算当前损失相对于各个网络参数梯度的偏导数
         loss.backward()
+        
+        # 6. 梯度裁剪 (Gradient Clipping): 将过大的梯度强行剪裁到一个最大常数范围内，防止梯度爆炸 (Exploding Gradients)
         gradient_clipping(model.parameters(), train_config.max_grad_norm)
+        
+        # 7. 步进优化器: 利用算出的梯度来更新网络参数
         optimizer.step()
 
         train_loss = float(loss.item())
         print(f"step={step:04d} train_loss={train_loss:.4f} lr={lr:.6f}")
 
         if step % train_config.eval_interval == 0 or step == train_config.steps:
+            # 8. 模型评估与检验 (Evaluation & Checkpointing):
+            # 每隔指定步骤切换到 evaluation 模式 (关闭 Dropout/参数更新)，并在验证集 (Validation Set) 上评估模型的真实泛化能力。
             valid_loss = evaluate_loss(model, valid_ids, model_config, train_config)
             print(f"step={step:04d} valid_loss={valid_loss:.4f}")
             history.append(

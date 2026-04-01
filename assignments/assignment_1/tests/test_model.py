@@ -1,3 +1,6 @@
+import inspect
+
+import cs336_basics.assignment1 as assignment1
 from einops import rearrange
 import numpy
 import torch
@@ -38,6 +41,65 @@ def test_embedding(numpy_snapshot, ts_state_dict, in_indices, vocab_size, d_mode
         token_ids=in_indices,
     )
     numpy_snapshot.assert_match(output)
+
+
+def test_linear_is_not_delegated_to_torch_function():
+    linear_source = inspect.getsource(assignment1.linear)
+
+    assert "F.linear" not in linear_source
+
+
+def test_embedding_is_not_delegated_to_direct_tensor_indexing():
+    embedding_source = inspect.getsource(assignment1.embedding)
+
+    assert "weights[token_ids]" not in embedding_source
+
+
+def test_linear_matches_manual_projection():
+    in_features = torch.tensor(
+        [
+            [[1.0, 2.0, -1.0], [0.5, -3.0, 4.0]],
+            [[-2.0, 0.0, 1.5], [3.0, 1.0, -0.5]],
+        ]
+    )
+    weights = torch.tensor(
+        [
+            [2.0, -1.0, 0.5],
+            [-3.0, 4.0, 1.0],
+        ]
+    )
+
+    expected = (in_features.unsqueeze(-2) * weights).sum(dim=-1)
+    actual = run_linear(
+        d_in=in_features.shape[-1],
+        d_out=weights.shape[0],
+        weights=weights,
+        in_features=in_features,
+    )
+
+    numpy.testing.assert_allclose(actual.detach().numpy(), expected.detach().numpy(), atol=1e-6)
+
+
+def test_embedding_supports_higher_rank_token_ids():
+    weights = torch.tensor(
+        [
+            [1.0, 0.0],
+            [0.0, 1.0],
+            [1.0, 1.0],
+            [2.0, -1.0],
+        ]
+    )
+    token_ids = torch.tensor([[[0, 2], [3, 1]]])
+
+    expected = torch.tensor([[[[1.0, 0.0], [1.0, 1.0]], [[2.0, -1.0], [0.0, 1.0]]]])
+    actual = run_embedding(
+        vocab_size=weights.shape[0],
+        d_model=weights.shape[-1],
+        weights=weights,
+        token_ids=token_ids,
+    )
+
+    numpy.testing.assert_allclose(actual.detach().numpy(), expected.detach().numpy(), atol=1e-6)
 
 
 def test_swiglu(numpy_snapshot, ts_state_dict, in_embeddings, d_model, d_ff):

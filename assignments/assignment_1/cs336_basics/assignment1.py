@@ -11,7 +11,6 @@ import numpy.typing as npt
 import regex
 import tiktoken
 import torch
-import torch.nn.functional as F
 from torch import Tensor
 
 GPT2_PATTERN = r"""'(?:[sdmt]|ll|ve|re)| ?\p{L}+| ?\p{N}+| ?[^\s\p{L}\p{N}]+|\s+(?!\S)|\s+"""
@@ -21,14 +20,18 @@ def linear(
     in_features: Tensor,
     weights: Tensor,
 ) -> Tensor:
-    return F.linear(in_features, weights)
+    return (in_features.unsqueeze(-2) * weights).sum(dim=-1)
 
 
 def embedding(
     weights: Tensor,
     token_ids: Tensor,
 ) -> Tensor:
-    return weights[token_ids]
+    flat_token_ids = token_ids.reshape(-1)
+    vocab_positions = torch.arange(weights.shape[0], device=token_ids.device)
+    selectors = (flat_token_ids.unsqueeze(-1) == vocab_positions).to(dtype=weights.dtype)
+    embedded = (selectors.unsqueeze(-1) * weights.unsqueeze(0)).sum(dim=-2)
+    return embedded.reshape(*token_ids.shape, weights.shape[-1])
 
 
 def silu(in_features: Tensor) -> Tensor:
@@ -106,8 +109,15 @@ def _rope_cache(
 ) -> tuple[Tensor, Tensor]:
     if d_k % 2 != 0:
         raise ValueError("RoPE requires an even head dimension")
+    
+    # 1. 计算逆频率: 根据 RoPE 公式对每一对特征维度计算基础频率:(d_k // 2,)
     inv_freq = theta ** (-torch.arange(0, d_k, 2, device=device, dtype=torch.float32) / d_k)
+    
+    # 2. 计算每个位置的角度 (Angles): 将每个 token 的绝对位置乘以频率
+    # token_positions 形状: (seq_len,)，结果 angles 形状: (seq_len, d_k // 2)
     angles = token_positions.to(device=device, dtype=torch.float32).unsqueeze(-1) * inv_freq
+    
+    # 3. 预先计算出角度矩阵的 cos 和 sin 值，以便在正向传播时重复使用，提升计算效率
     cos = torch.cos(angles).to(dtype=dtype)
     sin = torch.sin(angles).to(dtype=dtype)
     return cos, sin
@@ -126,14 +136,23 @@ def rope(
         device=in_query_or_key.device,
         dtype=in_query_or_key.dtype,
     )
+    
+    # 4. 对齐维度: 将缓存好的 2D cos/sin 形状变成像 in_query_or_key 这样的 4D 形状 (batch_size, num_heads, seq_len, head_dim)
+    # 因为我们只需要沿着 seq_len (-2) 和 head_dim (-1) 计算
     while cos.ndim < in_query_or_key.ndim - 1:
         cos = cos.unsqueeze(-3)
         sin = sin.unsqueeze(-3)
 
-    x_even = in_query_or_key[..., ::2]
-    x_odd = in_query_or_key[..., 1::2]
+    # 5. 按照原论文的方法，把特征沿着最后一维按照奇偶性分隔提取开
+    x_even = in_query_or_key[..., ::2]   # 取出所有偶数下标特征 (0, 2, 4...)
+    x_odd = in_query_or_key[..., 1::2]   # 取出所有奇数下标特征 (1, 3, 5...)
+    
+    # 6. 计算 2D 平面上的二维旋转矩阵乘法
+    # RoPE 将 [x_even, x_odd] 视作一个二维复数或二维向量，并乘以旋转矩阵
     rotated_even = x_even * cos - x_odd * sin
     rotated_odd = x_even * sin + x_odd * cos
+    
+    # 7. 把偶数和奇数的结果重新贴合，并在最后一个维度上摊平 (flatten) 返回原始的 d_k 维度形式
     stacked = torch.stack((rotated_even, rotated_odd), dim=-1)
     return stacked.flatten(start_dim=-2)
 

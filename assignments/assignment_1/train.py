@@ -347,7 +347,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--d-ff", type=int, default=256)
     parser.add_argument("--rope-theta", type=float, default=10_000.0)
 
-    parser.add_argument("--steps", type=int, default=120)
+    parser.add_argument("--steps", type=int, default=1200)
     parser.add_argument("--batch-size", type=int, default=16)
     parser.add_argument("--eval-interval", type=int, default=20)
     parser.add_argument("--eval-batches", type=int, default=4)

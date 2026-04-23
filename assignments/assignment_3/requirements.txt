@@ -1,0 +1,7 @@
+datasets
+deepspeed; platform_system == "Linux"
+pyyaml
+torch
+tqdm
+transformers
+pytest

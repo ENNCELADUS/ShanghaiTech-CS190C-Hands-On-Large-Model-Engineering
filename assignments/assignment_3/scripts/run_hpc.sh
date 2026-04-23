@@ -60,7 +60,6 @@ CHECKPOINT_DIR="${CHECKPOINT_DIR:-outputs/qwen25_7b_lora_gsm8k/best}"
 RESULTS_PATH="${RESULTS_PATH:-results.jsonl}"
 export HF_HOME="${HF_HOME:-${PWD}/.hf-cache}"
 export HF_DATASETS_CACHE="${HF_DATASETS_CACHE:-${HF_HOME}/datasets}"
-export TRANSFORMERS_CACHE="${TRANSFORMERS_CACHE:-${HF_HOME}/transformers}"
 export UV_CACHE_DIR="${UV_CACHE_DIR:-${PWD}/.uv-cache}"
 export TRITON_CACHE_DIR="${TRITON_CACHE_DIR:-/tmp/${USER}/assignment3-triton-cache}"
 

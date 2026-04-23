@@ -38,6 +38,28 @@ def make_loader(records: list[dict[str, str]], tokenizer: Any, cfg: dict[str, An
     )
 
 
+def distributed_is_initialized() -> bool:
+    return torch.distributed.is_available() and torch.distributed.is_initialized()
+
+
+def barrier_if_distributed() -> None:
+    if distributed_is_initialized():
+        torch.distributed.barrier()
+
+
+def should_run_interval(global_step: int, interval: int) -> bool:
+    return interval > 0 and global_step > 0 and global_step % interval == 0
+
+
+def reduce_mean_across_ranks(value: float, device: torch.device) -> float:
+    if not distributed_is_initialized():
+        return value
+    tensor = torch.tensor(value, dtype=torch.float32, device=device)
+    torch.distributed.all_reduce(tensor, op=torch.distributed.ReduceOp.SUM)
+    tensor /= torch.distributed.get_world_size()
+    return float(tensor.cpu())
+
+
 @torch.no_grad()
 def validation_loss(model: torch.nn.Module, loader: DataLoader, device: torch.device) -> float:
     model.eval()
@@ -47,7 +69,15 @@ def validation_loss(model: torch.nn.Module, loader: DataLoader, device: torch.de
         output = model(**batch)
         losses.append(float(output.loss.detach().cpu()))
     model.train()
-    return sum(losses) / len(losses) if losses else 0.0
+    local_loss = sum(losses) / len(losses) if losses else 0.0
+    return reduce_mean_across_ranks(local_loss, device)
+
+
+def save_checkpoint_on_main(model: torch.nn.Module, path: Path, metadata: dict[str, Any]) -> None:
+    barrier_if_distributed()
+    if is_main_process():
+        save_lora_checkpoint(model, path, metadata)
+    barrier_if_distributed()
 
 
 def train(cfg: dict[str, Any]) -> Path:
@@ -109,19 +139,20 @@ def train(cfg: dict[str, Any]) -> Path:
                 optimizer.zero_grad(set_to_none=True)
             global_step += 1
 
-            if global_step % int(cfg["training"]["validation_interval_steps"]) == 0 and is_main_process():
+            if should_run_interval(global_step, int(cfg["training"]["validation_interval_steps"])):
+                # With ZeRO/DDP all ranks must enter eval forwards together; rank-only
+                # validation desynchronizes collectives and triggers NCCL timeouts.
                 current_loss = validation_loss(model, val_loader, device)
                 if current_loss < best_loss:
                     best_loss = current_loss
-                    save_lora_checkpoint(model, output_dir / "best", {"step": global_step, "val_loss": best_loss})
+                    save_checkpoint_on_main(model, output_dir / "best", {"step": global_step, "val_loss": best_loss})
 
-            if global_step % int(cfg["training"]["save_interval_steps"]) == 0 and is_main_process():
-                save_lora_checkpoint(model, output_dir / f"step_{global_step}", {"step": global_step})
+            if should_run_interval(global_step, int(cfg["training"]["save_interval_steps"])):
+                save_checkpoint_on_main(model, output_dir / f"step_{global_step}", {"step": global_step})
 
-    if is_main_process():
-        save_lora_checkpoint(model, output_dir / "last", {"step": global_step})
-        if best_loss == float("inf"):
-            save_lora_checkpoint(model, output_dir / "best", {"step": global_step, "val_loss": None})
+    save_checkpoint_on_main(model, output_dir / "last", {"step": global_step})
+    if best_loss == float("inf"):
+        save_checkpoint_on_main(model, output_dir / "best", {"step": global_step, "val_loss": None})
     return output_dir / "best"
 
 

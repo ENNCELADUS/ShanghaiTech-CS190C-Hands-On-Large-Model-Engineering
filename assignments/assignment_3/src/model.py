@@ -117,7 +117,7 @@ def load_lora_checkpoint(model: nn.Module, path: str | Path) -> dict[str, Any]:
     return checkpoint.get("metadata", {})
 
 
-def torch_dtype(dtype_name: str) -> torch.dtype:
+def resolve_torch_dtype(dtype_name: str) -> torch.dtype:
     if dtype_name == "bf16":
         return torch.bfloat16
     if dtype_name == "fp16":
@@ -148,11 +148,13 @@ def build_model_and_tokenizer(cfg: dict[str, Any]) -> tuple[nn.Module, Any]:
 
     model = AutoModelForCausalLM.from_pretrained(
         source,
-        torch_dtype=torch_dtype(model_cfg.get("dtype", "bf16")),
+        dtype=resolve_torch_dtype(model_cfg.get("dtype", "bf16")),
         trust_remote_code=bool(model_cfg.get("trust_remote_code", True)),
     )
     if model_cfg.get("gradient_checkpointing", False):
         model.gradient_checkpointing_enable()
+        if hasattr(model, "enable_input_require_grads"):
+            model.enable_input_require_grads()
         if hasattr(model, "config"):
             model.config.use_cache = False
 

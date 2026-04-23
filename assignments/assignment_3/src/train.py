@@ -18,6 +18,8 @@ def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="Train manual LoRA adapters for Qwen2.5-7B on GSM8K.")
     parser.add_argument("--config", default="configs/start.yaml")
     parser.add_argument("--set", dest="overrides", action="append", default=[])
+    # DeepSpeed injects this argument for each worker process.
+    parser.add_argument("--local_rank", "--local-rank", dest="local_rank", type=int, default=-1)
     return parser.parse_args()
 
 

@@ -1,0 +1,26 @@
+[step 250] val_loss=2.9692 | val_perplexity=19.4768
+[step 500] val_loss=2.3104 | val_perplexity=10.0781
+[step 750] val_loss=2.0352 | val_perplexity=7.6535
+[step 1000] val_loss=1.8920 | val_perplexity=6.6328
+[step 1250] val_loss=1.7999 | val_perplexity=6.0488
+[step 1500] val_loss=1.7310 | val_perplexity=5.6461
+[step 1750] val_loss=1.6784 | val_perplexity=5.3568
+[step 2000] val_loss=1.6353 | val_perplexity=5.1308
+[step 2250] val_loss=1.6018 | val_perplexity=4.9621
+[step 2500] val_loss=1.5789 | val_perplexity=4.8497
+[step 2750] val_loss=1.5670 | val_perplexity=4.7921
+[step 3000] val_loss=1.5644 | val_perplexity=4.7800
+[step 3250] val_loss=1.5635 | val_perplexity=4.7754
+[step 3500] val_loss=1.5638 | val_perplexity=4.7768
+[step 3750] val_loss=1.5685 | val_perplexity=4.7994
+[step 4000] val_loss=1.5780 | val_perplexity=4.8451
+[step 4250] val_loss=1.5889 | val_perplexity=4.8984
+[step 4500] val_loss=1.5989 | val_perplexity=4.9478
+[step 4750] val_loss=1.6075 | val_perplexity=4.9905
+[step 5000] val_loss=1.6084 | val_perplexity=4.9949
+[step 5250] val_loss=1.6049 | val_perplexity=4.9775
+[step 5500] val_loss=1.5982 | val_perplexity=4.9439
+[step 5750] val_loss=1.5873 | val_perplexity=4.8904
+[step 6000] val_loss=1.5751 | val_perplexity=4.8315
+[final] val_loss=1.5751 | val_perplexity=4.8315
+val_loss=1.5752 | val_perplexity=4.8318

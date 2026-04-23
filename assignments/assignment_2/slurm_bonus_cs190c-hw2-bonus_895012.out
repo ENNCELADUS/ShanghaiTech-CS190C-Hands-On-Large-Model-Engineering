@@ -1,0 +1,29 @@
+[bonus_config] backend=fsdp | model_size=s | output_dir=outputs/final_s_fsdp | experiment_config=configs/experiments/final_s.yaml | accelerate_config=accelerate_configs/two_gpu_fsdp.yaml
+[step 250] val_loss=3.0258 | val_perplexity=20.6107
+[step 500] val_loss=2.3275 | val_perplexity=10.2521
+[step 750] val_loss=2.0547 | val_perplexity=7.8048
+[step 1000] val_loss=1.9074 | val_perplexity=6.7355
+[step 1250] val_loss=1.8161 | val_perplexity=6.1480
+[step 1500] val_loss=1.7464 | val_perplexity=5.7338
+[step 1750] val_loss=1.6963 | val_perplexity=5.4539
+[step 2000] val_loss=1.6492 | val_perplexity=5.2028
+[step 2250] val_loss=1.6157 | val_perplexity=5.0315
+[step 2500] val_loss=1.5927 | val_perplexity=4.9171
+[step 2750] val_loss=1.5805 | val_perplexity=4.8573
+[step 3000] val_loss=1.5780 | val_perplexity=4.8451
+[step 3250] val_loss=1.5770 | val_perplexity=4.8404
+[step 3500] val_loss=1.5775 | val_perplexity=4.8429
+[step 3750] val_loss=1.5825 | val_perplexity=4.8671
+[step 4000] val_loss=1.5903 | val_perplexity=4.9054
+[step 4250] val_loss=1.6005 | val_perplexity=4.9556
+[step 4500] val_loss=1.6106 | val_perplexity=5.0056
+[step 4750] val_loss=1.6172 | val_perplexity=5.0392
+[step 5000] val_loss=1.6185 | val_perplexity=5.0457
+[step 5250] val_loss=1.6133 | val_perplexity=5.0191
+[step 5500] val_loss=1.6048 | val_perplexity=4.9767
+[step 5750] val_loss=1.5940 | val_perplexity=4.9236
+[step 6000] val_loss=1.5801 | val_perplexity=4.8553
+[benchmark] cuda_max_memory_allocated_gib=5.2183 | cuda_mean_memory_allocated_gib=5.2135 | cuda_max_memory_reserved_gib=6.6152 | cuda_mean_memory_reserved_gib=6.5508 | train_runtime_seconds=17597.4850 | train_tokens=196608000.0000 | train_tokens_per_second=11172.5056
+[benchmark_per_gpu] rank0: allocated=5.21GiB, reserved=6.62GiB | rank1: allocated=5.22GiB, reserved=6.49GiB
+[final] val_loss=1.5801 | val_perplexity=4.8553
+val_loss=1.5801 | val_perplexity=4.8556

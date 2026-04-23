@@ -1,0 +1,39 @@
+[step 100] val_loss=5.4790 | val_perplexity=239.6176
+[step 200] val_loss=4.2275 | val_perplexity=68.5488
+[step 300] val_loss=3.6770 | val_perplexity=39.5291
+[step 400] val_loss=3.3924 | val_perplexity=29.7372
+[step 500] val_loss=3.2120 | val_perplexity=24.8289
+[step 600] val_loss=3.0862 | val_perplexity=21.8929
+[step 700] val_loss=2.9975 | val_perplexity=20.0355
+[step 800] val_loss=2.9360 | val_perplexity=18.8409
+[step 900] val_loss=2.8980 | val_perplexity=18.1383
+[step 1000] val_loss=2.8734 | val_perplexity=17.6978
+[step 1100] val_loss=2.8619 | val_perplexity=17.4953
+[step 1200] val_loss=2.8597 | val_perplexity=17.4563
+[final] val_loss=2.8597 | val_perplexity=17.4563
+[step 100] val_loss=4.4828 | val_perplexity=88.4824
+[step 200] val_loss=3.5075 | val_perplexity=33.3636
+[step 300] val_loss=3.0924 | val_perplexity=22.0307
+[step 400] val_loss=2.8331 | val_perplexity=16.9975
+[step 500] val_loss=2.6573 | val_perplexity=14.2584
+[step 600] val_loss=2.5209 | val_perplexity=12.4397
+[step 700] val_loss=2.4188 | val_perplexity=11.2322
+[step 800] val_loss=2.3347 | val_perplexity=10.3268
+[step 900] val_loss=2.2727 | val_perplexity=9.7058
+[step 1000] val_loss=2.2310 | val_perplexity=9.3094
+[step 1100] val_loss=2.2105 | val_perplexity=9.1200
+[step 1200] val_loss=2.2061 | val_perplexity=9.0806
+[final] val_loss=2.2061 | val_perplexity=9.0806
+[step 100] val_loss=4.6382 | val_perplexity=103.3632
+[step 200] val_loss=3.7466 | val_perplexity=42.3772
+[step 300] val_loss=3.4204 | val_perplexity=30.5815
+[step 400] val_loss=3.2107 | val_perplexity=24.7956
+[step 500] val_loss=3.0543 | val_perplexity=21.2055
+[step 600] val_loss=2.9320 | val_perplexity=18.7656
+[step 700] val_loss=2.8322 | val_perplexity=16.9830
+[step 800] val_loss=2.7475 | val_perplexity=15.6028
+[step 900] val_loss=2.6905 | val_perplexity=14.7385
+[step 1000] val_loss=2.6510 | val_perplexity=14.1679
+[step 1100] val_loss=2.6317 | val_perplexity=13.8976
+[step 1200] val_loss=2.6279 | val_perplexity=13.8450
+[final] val_loss=2.6279 | val_perplexity=13.8450

@@ -1,0 +1,11 @@
+torch
+transformers
+accelerate
+datasets
+tensorboard
+pyyaml
+tqdm
+safetensors
+pandas
+matplotlib
+deepspeed==0.14.4

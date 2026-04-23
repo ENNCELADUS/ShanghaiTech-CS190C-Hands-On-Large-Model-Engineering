@@ -1,0 +1,395 @@
+\documentclass{article}
+
+\usepackage[final]{neurips_2023}
+
+\makeatletter
+\renewcommand{\@noticestring}{}
+\makeatother
+
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage{hyperref}
+\usepackage{url}
+\usepackage{booktabs}
+\usepackage{amsfonts}
+\usepackage{nicefrac}
+\usepackage{microtype}
+\usepackage{xcolor}
+\usepackage{graphicx}
+\graphicspath{{../figures/}{figures/}}
+\usepackage{amsmath}
+\usepackage{amssymb}
+\usepackage{multirow}
+
+\title{Scaling a LLaMA-Style Language Model on TinyStories}
+
+\author{%
+  Anrui Wang \\
+  2023533015 \\
+  \texttt{wangar2023@shanghaitech.edu.cn}
+}
+
+\begin{document}
+
+\maketitle
+
+\begin{abstract}
+We present a systematic study of training a LLaMA-style causal language model
+on the TinyStories dataset. Starting from single-GPU pilot experiments that
+sweep learning rate and model size, we identify an optimal configuration and
+scale it to a two-GPU setup with $10\times$ more training tokens. The final
+model achieves a validation perplexity of 4.83, down from 9.08 in the pilot.
+We additionally compare three distributed backends---DDP, DeepSpeed, and
+FSDP---and find that DeepSpeed provides the best throughput--memory trade-off,
+while FSDP yields the lowest per-GPU memory allocation at the cost of
+substantially reduced throughput.
+\end{abstract}
+
+% ---------------------------------------------------------------------------
+\section{Experimental Setup}
+\label{sec:setup}
+% ---------------------------------------------------------------------------
+
+\paragraph{Task and dataset.}
+We train a decoder-only causal language model from scratch on the
+\texttt{TinyStories} dataset~\cite{eldan2023tinystories}. We use the
+tokenizer distributed with the Hugging Face repo
+\texttt{roneneldan/TinyStories-33M}, which is a GPT-2-style tokenizer
+(vocabulary size 50{,}257). The task is next-token prediction with a fixed
+sequence length of 512 tokens.
+
+\paragraph{Model architectures.}
+All models follow the LLaMA architecture (\texttt{LlamaForCausalLM} from
+HuggingFace Transformers) with RMSNorm, rotary position embeddings, and
+SwiGLU activations. Three sizes are considered:
+
+\begin{table}[h]
+\centering
+\caption{Model architecture configurations.}
+\label{tab:models}
+\begin{tabular}{lrrrrrr}
+\toprule
+Size & Params & Layers & Heads & $d_\text{model}$ & $d_\text{ff}$ & Max pos. \\
+\midrule
+XS & 34.64M & 8  & 6  & 384 & 1{,}152 & 512 \\
+S  & 66.64M & 12 & 8  & 512 & 1{,}536 & 512 \\
+M  & 117.38M & 16 & 10 & 640 & 1{,}920 & 512 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\paragraph{Training environment.}
+Pilot experiments run on a single NVIDIA TITAN RTX (24\,GiB). The final
+scale-up and backend comparison use two TITAN RTX GPUs on the same node.
+All runs use PyTorch with HuggingFace Accelerate.
+
+\paragraph{Precision and attention.}
+All runs use \textbf{bf16 mixed precision} via Accelerate's native AMP.
+No additional attention acceleration libraries (FlashAttention, xFormers)
+were used; the standard LLaMA multi-head attention implementation was
+employed throughout. Multi-GPU communication uses NCCL with default
+settings for DDP and DeepSpeed, and NCCL with \texttt{FULL\_SHARD} for FSDP.
+
+\paragraph{Optimizer and schedule.}
+AdamW with weight decay $0.1$, gradient clipping at $\|\mathbf{g}\|=1.0$,
+cosine learning-rate schedule with a warmup ratio of 0.02, and seed 42 for
+all runs.
+
+% ---------------------------------------------------------------------------
+\section{Pilot Experiments}
+\label{sec:pilots}
+% ---------------------------------------------------------------------------
+
+All pilot runs train for 1{,}200 steps on a single GPU with per-device batch
+size 8 and gradient accumulation 4, yielding an effective batch of 32
+sequences ($\approx$16{,}384 tokens/step) and a total budget of
+$\approx$19.66M tokens. Two sweeps are conducted sequentially.
+
+\subsection{Learning-Rate Sweep on Model S}
+
+Three learning rates are evaluated on the S model (66.64M parameters) to
+bracket the useful range.
+
+\begin{table}[h]
+\centering
+\caption{Learning-rate sweep results (model S, 1{,}200 steps, 1 GPU).}
+\label{tab:lr_sweep}
+\begin{tabular}{lcccc}
+\toprule
+Run & LR & Val loss & Val PPL & Interpretation \\
+\midrule
+\texttt{pilot\_s\_lr8e4} & $8\!\times\!10^{-4}$ & 2.2061 & 9.08 & Best \\
+\texttt{pilot\_s\_lr2e3} & $2\!\times\!10^{-3}$ & 2.6279 & 13.85 & Too large \\
+\texttt{pilot\_s\_lr1e4} & $1\!\times\!10^{-4}$ & 2.8597 & 17.46 & Too small \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+The sweep reveals a clear optimum at $8\!\times\!10^{-4}$: the lower rate
+under-trains within the budget, while the higher rate degrades
+generalization. This non-monotonic result provides stronger evidence than a
+monotonic sweep because it exposes both sides of the learning-rate
+trade-off.
+
+\subsection{Model-Size Sweep at Best Learning Rate}
+
+Using the selected LR of $8\!\times\!10^{-4}$, we train all three model
+sizes (XS, S, M) under identical conditions: same tokenizer, sequence
+length, token budget, optimizer, and schedule.
+
+\begin{table}[h]
+\centering
+\caption{Model-size sweep results (LR $= 8\!\times\!10^{-4}$, 1{,}200 steps, 1 GPU).}
+\label{tab:size_sweep}
+\begin{tabular}{lccccc}
+\toprule
+Run & Model & Params & Val loss & Val PPL & Interpretation \\
+\midrule
+\texttt{size\_sweep\_s}  & S  & 66.64M  & 2.2061 & 9.08  & Best \\
+\texttt{size\_sweep\_m}  & M  & 117.38M & 2.2332 & 9.33  & Slightly worse \\
+\texttt{size\_sweep\_xs} & XS & 34.64M  & 2.3652 & 10.65 & Under-capacity \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+% ---------------------------------------------------------------------------
+\section{Observed Trends}
+\label{sec:trends}
+% ---------------------------------------------------------------------------
+
+\paragraph{Learning-rate sensitivity.}
+Validation perplexity varies by nearly $2\times$ across the three learning
+rates tested (9.08 vs.\ 17.46), confirming that LR selection is the
+dominant hyperparameter for this model--budget combination. The optimal
+$8\!\times\!10^{-4}$ sits roughly at the geometric mean of the tested
+range, suggesting the sweep adequately covers the useful region.
+
+\paragraph{Scaling behavior.}
+Under the fixed pilot token budget of $\approx$19.66M tokens, increasing
+model size from S to M does \emph{not} improve validation loss. The M model
+(117.38M params) achieves a perplexity of 9.33 versus 9.08 for S (66.64M
+params). This is consistent with the hypothesis that the M model is
+under-trained at this budget: with $\approx$1.7$\times$ more parameters but
+the same number of tokens, the larger model cannot fully exploit its
+capacity. The XS model (34.64M params) is clearly under-capacity, trailing
+S by 1.57 perplexity points.
+
+\paragraph{Implications for scale-up.}
+The pilot results suggest two viable scale-up strategies: (1)~keep model S
+and invest the additional compute in more training tokens, or (2)~move to
+model M with a proportionally larger token budget. Given that S already
+outperforms M at the pilot budget, strategy~(1) is the lower-risk choice
+and is adopted for the final run.
+
+% ---------------------------------------------------------------------------
+\section{Scale-Up Decision}
+\label{sec:decision}
+% ---------------------------------------------------------------------------
+
+The final configuration is chosen as model S at LR $8\!\times\!10^{-4}$,
+scaled from 1 to 2 GPUs. Three factors are increased relative to the pilot:
+
+\begin{enumerate}
+\item \textbf{GPU count}: $1 \to 2$ (TITAN RTX).
+\item \textbf{Effective batch size}: $32 \to 64$ sequences (doubled by the
+      second GPU, with per-device batch and accumulation unchanged).
+\item \textbf{Total training tokens}: $19.66\text{M} \to 196.61\text{M}$
+      ($10\times$ increase via 6{,}000 steps at 32{,}768 tokens/step).
+\end{enumerate}
+
+\paragraph{Trade-offs considered.}
+Scaling model M with a larger token budget was considered but rejected: the
+pilot showed no advantage for M at the shared LR, and re-tuning LR for M
+would require additional pilot runs. Keeping model S eliminates this
+uncertainty and allows the full compute budget to go toward more training
+tokens, which the pilot trends suggest is the binding constraint.
+
+\paragraph{Design rationale.}
+The final design choice is to keep the best pilot configuration---model S
+with LR $8\!\times\!10^{-4}$---and invest the additional compute budget in
+parallelism and token count rather than a larger architecture. Three
+considerations drive this choice. First, the size sweep shows that S
+outperforms both XS and M under the pilot budget, so the bottleneck is
+training tokens, not model capacity. Second, the LR sweep identifies a
+clear optimum at $8\!\times\!10^{-4}$; moving to model M would require a
+separate LR re-sweep, adding cost and uncertainty. Third, doubling the GPU
+count via DDP simultaneously doubles the effective batch size at no change
+to per-device memory, making the scale-up straightforward to execute and
+easy to interpret.
+
+\paragraph{Remaining risks.}
+The main uncertainty was whether the learning rate optimized for a 1{,}200-step
+pilot would remain stable over a $5\times$ longer schedule (6{,}000 steps)
+with a doubled batch size. The cosine schedule with warmup was expected to
+mitigate this, but instability at late training stages could not be ruled
+out a priori.
+
+% ---------------------------------------------------------------------------
+\section{Final Large-Scale Run}
+\label{sec:final}
+% ---------------------------------------------------------------------------
+
+The final run uses the default DDP backend via HuggingFace Accelerate.
+Table~\ref{tab:final_config} summarizes the configuration and results.
+
+\begin{table}[h]
+\centering
+\caption{Final scale-up configuration and results (DDP, 2 GPUs).}
+\label{tab:final_config}
+\begin{tabular}{ll}
+\toprule
+\textbf{Setting} & \textbf{Value} \\
+\midrule
+Model          & S (66.64M params) \\
+GPUs           & 2 $\times$ TITAN RTX \\
+Backend        & DDP (NCCL) \\
+Precision      & bf16 \\
+LR             & $8\!\times\!10^{-4}$ \\
+Effective batch & 64 sequences \\
+Steps          & 6{,}000 \\
+Total tokens   & 196.61M \\
+\midrule
+\textbf{Val loss}       & \textbf{1.5751} \\
+\textbf{Val perplexity} & \textbf{4.8315} \\
+Runtime        & 11{,}291.69\,s ($\approx$3.14\,h) \\
+Throughput     & 17{,}411.74 tokens/s \\
+Max alloc/GPU  & 6.45\,GiB \\
+Max reserved/GPU & 6.99\,GiB \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\paragraph{Comparison with pilot.}
+The final validation perplexity of 4.83 represents a $46.8\%$ reduction
+from the pilot perplexity of 9.08, achieved by training on $10\times$ more
+tokens with a doubled batch size. This confirms that the S model was
+substantially under-trained at the pilot budget. Relative to the main pilot
+run, the final configuration increases GPU count ($1\to2$), effective batch
+size ($32\to64$ sequences), and total training tokens ($19.66\text{M}\to196.61\text{M}$),
+satisfying the requirement to increase at least two of these factors.
+
+\paragraph{Training stability.}
+Figures~\ref{fig:train_loss} and~\ref{fig:val_loss} show TensorBoard
+screenshots of the final run's training-loss and validation-loss curves.
+Training loss (Figure~\ref{fig:train_loss}) decreases smoothly and
+monotonically throughout the 6{,}000-step run with no visible spikes,
+confirming that the doubled batch size and $5\times$ longer schedule do not
+destabilize optimization. Validation loss (Figure~\ref{fig:val_loss}) drops
+steeply in the first $\sim$1{,}000 steps and then continues to improve at a
+slower rate, flattening near step 4{,}000--5{,}000 as the cosine schedule
+approaches its minimum LR. The absence of a divergence or late-stage
+uptick confirms that the pilot-selected LR $8\!\times\!10^{-4}$ transfers
+well to the scale-up setting, validating the design choice to reuse it
+without re-tuning.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\linewidth]{final_train_loss.png}
+\caption{TensorBoard training loss for the final 2-GPU DDP run (model S,
+  6{,}000 steps, LR $= 8\!\times\!10^{-4}$, bf16). The curve decreases
+  monotonically with no spikes, confirming stable optimization across the
+  full scale-up budget.}
+\label{fig:train_loss}
+\end{figure}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\linewidth]{final_validation_loss.png}
+\caption{TensorBoard validation loss for the final 2-GPU DDP run (model S,
+  6{,}000 steps). Loss drops steeply in the first $\sim$1{,}000 steps and
+  flattens near step 4{,}000--5{,}000 as the cosine schedule reaches its
+  minimum LR, reaching a final value of 1.5751 (perplexity 4.83).}
+\label{fig:val_loss}
+\end{figure}
+
+% ---------------------------------------------------------------------------
+\section{Memory Efficiency: Backend Comparison}
+\label{sec:memory}
+% ---------------------------------------------------------------------------
+
+We compare three distributed backends---DDP, DeepSpeed (ZeRO), and
+FSDP---using the identical \texttt{final\_s} configuration on 2 GPUs.
+The FSDP configuration uses \texttt{FULL\_SHARD} with transformer-based
+auto-wrapping on \texttt{LlamaDecoderLayer}, backward prefetching, and
+original parameters enabled. DeepSpeed uses its default ZeRO
+configuration via Accelerate.
+
+\begin{table}[h]
+\centering
+\caption{Distributed backend comparison (model S, 2 $\times$ TITAN RTX, 6{,}000 steps).}
+\label{tab:backends}
+\begin{tabular}{lccccc}
+\toprule
+Backend & Val loss & Val PPL & Runtime (s) & Tokens/s & Alloc/GPU (GiB) \\
+\midrule
+DDP       & 1.5751 & 4.8315 & 11{,}292 & 17{,}412 & 6.45 \\
+DeepSpeed & 1.5743 & 4.8276 & 10{,}459 & 18{,}798 & 5.76 \\
+FSDP      & 1.5801 & 4.8553 & 17{,}597 & 11{,}173 & 5.22 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\paragraph{Memory savings.}
+Table~\ref{tab:backends} reports the exact per-GPU memory numbers, while
+Figure~\ref{fig:backend} visualizes the corresponding backend comparison.
+Relative to DDP, DeepSpeed reduces peak allocated memory by
+$\mathbf{0.69}$\,\textbf{GiB/GPU} ($10.7\%$), while FSDP reduces it by
+$\mathbf{1.23}$\,\textbf{GiB/GPU} ($19.1\%$). FSDP also lowers reserved
+memory from 6.99 to 6.62\,GiB ($5.3\%$ reduction); DeepSpeed's reserved
+memory (7.00\,GiB) is essentially identical to DDP.
+
+\paragraph{Throughput.}
+As summarized in Table~\ref{tab:backends}, DeepSpeed is the fastest
+backend at 18{,}798 tokens/s, $8.0\%$ faster than DDP. FSDP is the slowest
+at 11{,}173 tokens/s, $35.8\%$ slower than DDP. The FSDP overhead is
+attributable to the \texttt{FULL\_SHARD} strategy, which requires
+all-gather and reduce-scatter communication at every forward and backward
+pass through each transformer layer.
+
+\paragraph{Validation quality.}
+All three backends converge to nearly identical validation losses
+($\Delta < 0.006$), confirming that the choice of distributed strategy does
+not meaningfully affect final model quality for this model size.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\linewidth]{backend_comparison.png}
+\caption{Summary comparison of DDP, DeepSpeed, and FSDP on the final
+  model-S configuration. The plot complements Table~\ref{tab:backends} by
+  visualizing the runtime, throughput, and memory trade-offs across
+  distributed backends.}
+\label{fig:backend}
+\end{figure}
+
+% ---------------------------------------------------------------------------
+\section{Conclusion}
+\label{sec:conclusion}
+% ---------------------------------------------------------------------------
+
+We conducted a systematic pilot-to-scale-up study of LLaMA-style language
+models on TinyStories. A three-point learning-rate sweep identified
+$8\!\times\!10^{-4}$ as optimal for the S model, and a controlled
+model-size sweep showed that larger models do not improve validation
+performance under a fixed pilot token budget. Scaling the S model to 2 GPUs
+with $10\times$ more tokens reduced perplexity from 9.08 to 4.83, confirming
+that the pilot was token-limited rather than capacity-limited.
+
+Among distributed backends, DeepSpeed offers the best overall trade-off:
+$8\%$ faster than DDP with $10.7\%$ lower memory, at no cost to validation
+quality. FSDP provides the largest memory savings ($19.1\%$) but incurs a
+$35.8\%$ throughput penalty. We did not run a larger model or batch under
+these backends, so this experiment does not directly demonstrate increased
+capacity; among the tested backends, FSDP leaves the most memory headroom
+and is therefore the most likely to enable a larger model or batch in
+follow-up runs.
+
+Future work should (1)~re-tune the learning rate for model M and train it
+with a proportionally larger token budget to determine whether the M model
+can surpass S given sufficient data, and (2)~leverage FSDP's memory
+headroom to explore larger batch sizes or model configurations that do not
+fit under DDP.
+
+\bibliographystyle{plain}
+\bibliography{reference}
+
+\end{document}

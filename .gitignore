@@ -180,3 +180,33 @@ wandb/
 *.safetensors
 *.ckpt
 *_5M.txt
+
+# macOS metadata
+.DS_Store
+
+# Assignment 2 generated artifacts
+assignments/assignment_2/outputs/
+assignments/assignment_2/**/outputs/
+assignments/assignment_2/outputs_backup/
+assignments/assignment_2/**/outputs_backup/
+assignments/assignment_2/logs/
+assignments/assignment_2/**/logs/
+assignments/assignment_2/checkpoints/
+assignments/assignment_2/**/checkpoints/
+assignments/assignment_2/events.out.tfevents*
+assignments/assignment_2/**/events.out.tfevents*
+assignments/assignment_2/**/*.fdb_latexmk
+assignments/assignment_2/**/*.aux
+assignments/assignment_2/**/*.fls
+assignments/assignment_2/**/*.out
+assignments/assignment_2/**/*.bbl
+assignments/assignment_2/**/*.blg
+assignments/assignment_2/**/*.synctex.gz
+assignments/assignment_2/**/*.toc
+assignments/assignment_2/**/*.lof
+assignments/assignment_2/**/*.lot
+assignments/assignment_2/**/*.nav
+assignments/assignment_2/**/*.snm
+assignments/assignment_2/**/*.run.xml
+assignments/assignment_2/submission_bundle/
+assignments/assignment_2/**/submission_bundle/

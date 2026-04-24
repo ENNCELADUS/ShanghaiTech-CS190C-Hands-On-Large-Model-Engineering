@@ -54,7 +54,6 @@ configure_cuda_toolkit() {
 configure_cuda_toolkit
 
 PYTHON_BIN="${PYTHON_BIN:-${PWD}/.venv/bin/python}"
-DEEPSPEED_BIN="${DEEPSPEED_BIN:-${PWD}/.venv/bin/deepspeed}"
 CONFIG_PATH="${CONFIG_PATH:-configs/speedup.yaml}"
 export HF_HOME="${HF_HOME:-${PWD}/.hf-cache}"
 export HF_DATASETS_CACHE="${HF_DATASETS_CACHE:-${HF_HOME}/datasets}"
@@ -76,10 +75,63 @@ print(results_path(cfg))
 CHECKPOINT_DIR="${CHECKPOINT_DIR:-${CONFIG_OUTPUTS[0]}}"
 RESULTS_PATH="${RESULTS_PATH:-${CONFIG_OUTPUTS[1]}}"
 
-if [[ -x "${DEEPSPEED_BIN}" ]]; then
-  "${DEEPSPEED_BIN}" src/train.py --config "${CONFIG_PATH}" "$@"
+detect_cuda_device_count() {
+  local count
+  count="$("${PYTHON_BIN}" - <<'PY' 2>/dev/null || true
+import torch
+
+print(torch.cuda.device_count())
+PY
+)"
+
+  if [[ "${count}" =~ ^[0-9]+$ && "${count}" -gt 0 ]]; then
+    echo "${count}"
+    return
+  fi
+
+  if [[ -n "${CUDA_VISIBLE_DEVICES:-}" ]]; then
+    awk -F',' '{ print NF }' <<<"${CUDA_VISIBLE_DEVICES}"
+    return
+  fi
+
+  echo 0
+}
+
+make_deepspeed_slot_list() {
+  local count="$1"
+  local slots="0"
+  local slot
+
+  for ((slot = 1; slot < count; slot++)); do
+    slots+=",${slot}"
+  done
+
+  echo "${slots}"
+}
+
+DEEPSPEED_LAUNCH_ARGS=()
+if [[ -n "${DEEPSPEED_INCLUDE:-}" ]]; then
+  DEEPSPEED_LAUNCH_ARGS+=(--include "${DEEPSPEED_INCLUDE}")
+  echo "Launching DeepSpeed with --include ${DEEPSPEED_INCLUDE}"
+elif [[ -n "${CUDA_VISIBLE_DEVICES:-}" ]]; then
+  DEEPSPEED_NUM_GPUS="${DEEPSPEED_NUM_GPUS:-$(detect_cuda_device_count)}"
+  if [[ "${DEEPSPEED_NUM_GPUS}" -le 0 ]]; then
+    echo "DeepSpeed requires at least one visible CUDA device." >&2
+    exit 1
+  fi
+  DEEPSPEED_VISIBLE_SLOTS="$(make_deepspeed_slot_list "${DEEPSPEED_NUM_GPUS}")"
+  DEEPSPEED_LAUNCH_ARGS+=(--include "localhost:${DEEPSPEED_VISIBLE_SLOTS}")
+  echo "Detected CUDA_VISIBLE_DEVICES=${CUDA_VISIBLE_DEVICES}; DeepSpeed sees ${DEEPSPEED_NUM_GPUS} slot(s), setting --include=localhost:${DEEPSPEED_VISIBLE_SLOTS}"
 else
-  "${PYTHON_BIN}" src/train.py --config "${CONFIG_PATH}" "$@"
+  DEEPSPEED_NUM_GPUS="${DEEPSPEED_NUM_GPUS:-$(detect_cuda_device_count)}"
+  if [[ "${DEEPSPEED_NUM_GPUS}" -le 0 ]]; then
+    echo "DeepSpeed requires at least one visible CUDA device." >&2
+    exit 1
+  fi
+  DEEPSPEED_LAUNCH_ARGS+=(--num_gpus "${DEEPSPEED_NUM_GPUS}")
+  echo "Launching DeepSpeed with --num_gpus ${DEEPSPEED_NUM_GPUS}"
 fi
+
+"${PYTHON_BIN}" -m deepspeed.launcher.runner "${DEEPSPEED_LAUNCH_ARGS[@]}" src/train.py --config "${CONFIG_PATH}" "$@"
 
 "${PYTHON_BIN}" src/evaluate.py --config "${CONFIG_PATH}" --checkpoint "${CHECKPOINT_DIR}" --output "${RESULTS_PATH}" "$@"

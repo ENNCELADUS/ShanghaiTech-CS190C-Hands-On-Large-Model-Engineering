@@ -32,10 +32,10 @@ def test_speedup_config_uses_more_gpu_memory_friendly_settings() -> None:
     cfg = load_config("configs/speedup.yaml")
 
     validate_config(cfg)
-    assert cfg["deepspeed"]["zero_stage"] == 2
-    assert cfg["model"]["gradient_checkpointing"] is True
-    assert cfg["training"]["micro_batch_size"] == 2
-    assert cfg["training"]["gradient_accumulation_steps"] == 32
+    assert cfg["deepspeed"]["zero_stage"] == 3
+    assert cfg["model"]["gradient_checkpointing"] is False
+    assert cfg["training"]["micro_batch_size"] == 1
+    assert cfg["training"]["gradient_accumulation_steps"] == 64
     assert cfg["training"]["validation_interval_steps"] == 500
     assert cfg["training"]["save_interval_steps"] == 500
 
@@ -46,7 +46,7 @@ def test_speedup_config_writes_to_distinct_output_locations() -> None:
 
     assert best_checkpoint_dir(speedup_cfg) != best_checkpoint_dir(start_cfg)
     assert results_path(speedup_cfg) != results_path(start_cfg)
-    assert results_path(speedup_cfg) == Path("outputs/qwen25_7b_lora_gsm8k_speedup/results.jsonl")
+    assert results_path(speedup_cfg) == Path("outputs/qwen25_7b_lora_gsm8k_speedup_stage3/results.jsonl")
 
 
 def test_apply_overrides_parses_nested_values() -> None:

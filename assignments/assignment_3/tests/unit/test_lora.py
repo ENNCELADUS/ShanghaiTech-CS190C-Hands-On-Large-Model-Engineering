@@ -4,7 +4,14 @@ from types import SimpleNamespace
 import torch
 from torch import nn
 
-from model import LoRALinear, build_model_and_tokenizer, extract_lora_state_dict, inject_lora, load_lora_state_dict
+from model import (
+    LoRALinear,
+    build_model_and_tokenizer,
+    extract_lora_state_dict,
+    inject_lora,
+    load_lora_state_dict,
+    save_lora_checkpoint,
+)
 
 
 class TinyBlock(nn.Module):
@@ -70,6 +77,60 @@ def test_extract_lora_state_dict_unwraps_deepspeed_like_engine() -> None:
     state = extract_lora_state_dict(Engine(source))
 
     assert sorted(state) == ["q_proj.lora_a.weight", "q_proj.lora_b.weight"]
+
+
+def test_save_lora_checkpoint_gathers_deepspeed_zero3_partitioned_lora(monkeypatch, tmp_path) -> None:
+    source = TinyBlock()
+    inject_lora(source, target_modules=["q_proj"], r=2, alpha=4, dropout=0.0)
+    with torch.no_grad():
+        source.q_proj.lora_a.weight.fill_(0.25)
+        source.q_proj.lora_b.weight.fill_(0.5)
+
+    expected_state = {
+        name: tensor.detach().clone()
+        for name, tensor in source.state_dict().items()
+        if ".lora_" in name
+    }
+    gathered = {"active": False}
+
+    for name, parameter in source.named_parameters():
+        if ".lora_" in name:
+            parameter.ds_id = 0
+
+    original_state_dict = source.state_dict
+
+    def partitioned_state_dict(*args, **kwargs):
+        state = original_state_dict(*args, **kwargs)
+        if gathered["active"]:
+            return state
+        return {name: torch.empty(0) if ".lora_" in name else tensor for name, tensor in state.items()}
+
+    class FakeGatheredParameters:
+        def __init__(self, parameters, modifier_rank=None) -> None:
+            self.parameters = list(parameters)
+            self.modifier_rank = modifier_rank
+
+        def __enter__(self):
+            assert self.modifier_rank == 0
+            assert self.parameters
+            gathered["active"] = True
+
+        def __exit__(self, exc_type, exc, tb):
+            gathered["active"] = False
+
+    monkeypatch.setattr(source, "state_dict", partitioned_state_dict)
+    monkeypatch.setitem(
+        sys.modules,
+        "deepspeed",
+        SimpleNamespace(zero=SimpleNamespace(GatheredParameters=FakeGatheredParameters)),
+    )
+
+    save_lora_checkpoint(source, tmp_path / "checkpoint", {"step": 1})
+
+    checkpoint = torch.load(tmp_path / "checkpoint" / "adapter.pt", map_location="cpu", weights_only=True)
+    assert checkpoint["metadata"] == {"step": 1}
+    for name, expected_tensor in expected_state.items():
+        assert torch.equal(checkpoint["lora_state_dict"][name], expected_tensor)
 
 
 def test_build_model_uses_dtype_kwarg_and_enables_input_grads(monkeypatch, tmp_path) -> None:

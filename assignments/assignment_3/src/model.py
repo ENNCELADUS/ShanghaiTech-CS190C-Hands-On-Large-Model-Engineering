@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
 
@@ -48,6 +50,47 @@ def unwrap_model(model: nn.Module) -> nn.Module:
     return model.module if hasattr(model, "module") and isinstance(model.module, nn.Module) else model
 
 
+def _is_lora_name(name: str) -> bool:
+    return ".lora_a." in name or ".lora_b." in name
+
+
+def _lora_parameters(model: nn.Module) -> list[nn.Parameter]:
+    model = unwrap_model(model)
+    return [parameter for name, parameter in model.named_parameters() if _is_lora_name(name)]
+
+
+def _is_deepspeed_partitioned_parameter(parameter: nn.Parameter) -> bool:
+    return hasattr(parameter, "ds_id") or hasattr(parameter, "ds_status")
+
+
+@contextmanager
+def gathered_lora_parameters(model: nn.Module) -> Iterator[None]:
+    parameters = _lora_parameters(model)
+    if not parameters or not any(
+        _is_deepspeed_partitioned_parameter(parameter) for parameter in parameters
+    ):
+        yield
+        return
+
+    try:
+        import deepspeed
+    except ImportError:
+        yield
+        return
+
+    gathered_parameters = getattr(
+        getattr(deepspeed, "zero", None),
+        "GatheredParameters",
+        None,
+    )
+    if gathered_parameters is None:
+        yield
+        return
+
+    with gathered_parameters(parameters, modifier_rank=0):
+        yield
+
+
 def inject_lora(
     model: nn.Module,
     target_modules: list[str],
@@ -73,11 +116,12 @@ def inject_lora(
 
 def extract_lora_state_dict(model: nn.Module) -> dict[str, torch.Tensor]:
     model = unwrap_model(model)
-    return {
-        name: tensor.detach().cpu()
-        for name, tensor in model.state_dict().items()
-        if ".lora_a." in name or ".lora_b." in name
-    }
+    with gathered_lora_parameters(model):
+        return {
+            name: tensor.detach().cpu()
+            for name, tensor in model.state_dict().items()
+            if _is_lora_name(name)
+        }
 
 
 def load_lora_state_dict(model: nn.Module, state_dict: dict[str, torch.Tensor]) -> None:
@@ -102,9 +146,23 @@ def trainable_parameter_summary(model: nn.Module) -> dict[str, int | float]:
     }
 
 
-def save_lora_checkpoint(model: nn.Module, path: str | Path, metadata: dict[str, Any] | None = None) -> Path:
-    output_path = ensure_dir(path) / "adapter.pt"
-    torch.save({"lora_state_dict": extract_lora_state_dict(model), "metadata": metadata or {}}, output_path)
+def save_lora_checkpoint(
+    model: nn.Module,
+    path: str | Path,
+    metadata: dict[str, Any] | None = None,
+    save: bool = True,
+) -> Path:
+    output_path = Path(path) / "adapter.pt"
+    with gathered_lora_parameters(model):
+        if save:
+            output_path = ensure_dir(path) / "adapter.pt"
+            model = unwrap_model(model)
+            lora_state_dict = {
+                name: tensor.detach().cpu()
+                for name, tensor in model.state_dict().items()
+                if _is_lora_name(name)
+            }
+            torch.save({"lora_state_dict": lora_state_dict, "metadata": metadata or {}}, output_path)
     return output_path
 
 

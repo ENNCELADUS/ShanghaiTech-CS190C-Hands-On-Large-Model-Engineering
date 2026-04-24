@@ -75,8 +75,7 @@ def validation_loss(model: torch.nn.Module, loader: DataLoader, device: torch.de
 
 def save_checkpoint_on_main(model: torch.nn.Module, path: Path, metadata: dict[str, Any]) -> None:
     barrier_if_distributed()
-    if is_main_process():
-        save_lora_checkpoint(model, path, metadata)
+    save_lora_checkpoint(model, path, metadata, save=is_main_process())
     barrier_if_distributed()
 
 

@@ -1,5 +1,6 @@
 datasets
 deepspeed; platform_system == "Linux"
+pyarrow
 pyyaml
 torch
 tqdm

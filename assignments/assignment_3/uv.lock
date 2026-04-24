@@ -165,6 +165,7 @@ source = { virtual = "." }
 dependencies = [
     { name = "datasets" },
     { name = "deepspeed", marker = "sys_platform == 'linux'" },
+    { name = "pyarrow" },
     { name = "pyyaml" },
     { name = "torch" },
     { name = "tqdm" },
@@ -180,6 +181,7 @@ dev = [
 requires-dist = [
     { name = "datasets" },
     { name = "deepspeed", marker = "sys_platform == 'linux'" },
+    { name = "pyarrow" },
     { name = "pyyaml" },
     { name = "torch" },
     { name = "tqdm" },

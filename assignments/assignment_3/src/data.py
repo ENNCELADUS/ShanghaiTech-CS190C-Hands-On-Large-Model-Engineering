@@ -59,9 +59,14 @@ def collate_batch(batch: list[dict[str, torch.Tensor]], pad_token_id: int) -> di
     return {key: torch.stack(values) for key, values in output.items()}
 
 
-def load_train_records(cfg: dict[str, Any]) -> list[dict[str, str]]:
-    from datasets import load_dataset
+def load_local_parquet_records(path: Path) -> list[dict[str, str]]:
+    import pyarrow.parquet as pq
 
+    table = pq.read_table(path, columns=["question", "answer"])
+    return [{"question": str(row["question"]), "answer": str(row["answer"])} for row in table.to_pylist()]
+
+
+def load_train_records(cfg: dict[str, Any]) -> list[dict[str, str]]:
     data_cfg = cfg["data"]
     local_dataset_path = data_cfg.get("local_dataset_path")
     local_train_file = (
@@ -70,20 +75,17 @@ def load_train_records(cfg: dict[str, Any]) -> list[dict[str, str]]:
         else None
     )
     if local_train_file and local_train_file.exists():
-        dataset = load_dataset(
-            "parquet",
-            data_files={"train": str(local_train_file)},
-            split="train",
-            cache_dir=data_cfg.get("cache_dir"),
-        )
+        records = load_local_parquet_records(local_train_file)
     else:
+        from datasets import load_dataset
+
         dataset = load_dataset(
             data_cfg["train_dataset"],
             data_cfg.get("train_config", "main"),
             split=data_cfg["train_split"],
             cache_dir=data_cfg.get("cache_dir"),
         )
-    records = [{"question": row["question"], "answer": row["answer"]} for row in dataset]
+        records = [{"question": row["question"], "answer": row["answer"]} for row in dataset]
     limit = data_cfg.get("max_train_samples")
     return records[: int(limit)] if limit else records
 

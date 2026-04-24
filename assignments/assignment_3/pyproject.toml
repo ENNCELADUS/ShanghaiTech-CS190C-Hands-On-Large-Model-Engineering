@@ -6,6 +6,7 @@ requires-python = ">=3.11,<3.12"
 dependencies = [
     "datasets",
     "deepspeed; platform_system == 'Linux'",
+    "pyarrow",
     "pyyaml",
     "torch",
     "tqdm",

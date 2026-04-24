@@ -1,0 +1,63 @@
+model:
+  name: Qwen/Qwen2.5-7B
+  local_path: models/Qwen2.5-7B
+  trust_remote_code: true
+  dtype: bf16
+  gradient_checkpointing: true
+
+data:
+  train_dataset: openai/gsm8k
+  local_dataset_path: data/gsm8k
+  cache_dir: .hf-cache/datasets
+  train_config: main
+  train_split: train
+  validation_path: gsm8k_val.jsonl
+  prompt_template: "Question: {question}\nAnswer:"
+  max_train_samples: null
+  max_eval_samples: null
+
+lora:
+  r: 16
+  alpha: 32
+  dropout: 0.05
+  target_modules:
+    - q_proj
+    - k_proj
+    - v_proj
+    - o_proj
+    - gate_proj
+    - up_proj
+    - down_proj
+
+training:
+  seed: 42
+  epochs: 3
+  learning_rate: 2.0e-4
+  weight_decay: 0.0
+  micro_batch_size: 2
+  gradient_accumulation_steps: 32
+  max_length: 1024
+  max_grad_norm: 1.0
+  validation_interval_steps: 500
+  save_interval_steps: 500
+
+distributed:
+  enabled: true
+  backend: deepspeed
+
+deepspeed:
+  zero_stage: 2
+  bf16: true
+  offload_optimizer: false
+  offload_param: false
+
+generation:
+  max_new_tokens: 256
+  do_sample: false
+  temperature: 1.0
+  top_p: 1.0
+
+output:
+  output_dir: outputs
+  run_name: qwen25_7b_lora_gsm8k_speedup
+  results_path: outputs/qwen25_7b_lora_gsm8k_speedup/results.jsonl

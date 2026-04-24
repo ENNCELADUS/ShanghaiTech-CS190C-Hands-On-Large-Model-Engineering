@@ -55,16 +55,28 @@ configure_cuda_toolkit() {
 
 configure_cuda_toolkit
 
+PYTHON_BIN="${PYTHON_BIN:-${PWD}/.venv/bin/python}"
+DEEPSPEED_BIN="${DEEPSPEED_BIN:-${PWD}/.venv/bin/deepspeed}"
 CONFIG_PATH="${CONFIG_PATH:-configs/start.yaml}"
-CHECKPOINT_DIR="${CHECKPOINT_DIR:-outputs/qwen25_7b_lora_gsm8k/best}"
-RESULTS_PATH="${RESULTS_PATH:-results.jsonl}"
 export HF_HOME="${HF_HOME:-${PWD}/.hf-cache}"
 export HF_DATASETS_CACHE="${HF_DATASETS_CACHE:-${HF_HOME}/datasets}"
 export UV_CACHE_DIR="${UV_CACHE_DIR:-${PWD}/.uv-cache}"
 export TRITON_CACHE_DIR="${TRITON_CACHE_DIR:-/tmp/${USER}/assignment3-triton-cache}"
+export PYTORCH_CUDA_ALLOC_CONF="${PYTORCH_CUDA_ALLOC_CONF:-expandable_segments:True}"
 
-PYTHON_BIN="${PYTHON_BIN:-${PWD}/.venv/bin/python}"
-DEEPSPEED_BIN="${DEEPSPEED_BIN:-${PWD}/.venv/bin/deepspeed}"
+mapfile -t CONFIG_OUTPUTS < <(
+  PYTHONPATH="${PWD}/src" "${PYTHON_BIN}" -c '
+from config import best_checkpoint_dir, load_config, results_path
+import sys
+
+cfg = load_config(sys.argv[1])
+print(best_checkpoint_dir(cfg))
+print(results_path(cfg))
+' "${CONFIG_PATH}"
+)
+
+CHECKPOINT_DIR="${CHECKPOINT_DIR:-${CONFIG_OUTPUTS[0]}}"
+RESULTS_PATH="${RESULTS_PATH:-${CONFIG_OUTPUTS[1]}}"
 
 if [[ -x "${DEEPSPEED_BIN}" ]]; then
   "${DEEPSPEED_BIN}" src/train.py --config "${CONFIG_PATH}" "$@"

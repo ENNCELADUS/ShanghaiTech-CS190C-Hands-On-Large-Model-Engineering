@@ -44,8 +44,9 @@ def validate_config(cfg: dict[str, Any]) -> None:
         raise ValueError("Assignment requires validation_path=gsm8k_val.jsonl")
     if cfg["distributed"].get("backend") != "deepspeed":
         raise ValueError("Default distributed backend must be deepspeed")
-    if int(cfg["deepspeed"].get("zero_stage")) != 3:
-        raise ValueError("Default DeepSpeed ZeRO stage must be 3")
+    zero_stage = int(cfg["deepspeed"].get("zero_stage"))
+    if zero_stage not in {2, 3}:
+        raise ValueError("deepspeed.zero_stage must be 2 or 3")
 
 
 def parse_override_value(raw: str) -> Any:
@@ -89,6 +90,14 @@ def apply_overrides(cfg: dict[str, Any], overrides: list[str] | None) -> dict[st
 
 def run_dir(cfg: dict[str, Any]) -> Path:
     return Path(cfg["output"]["output_dir"]) / cfg["output"]["run_name"]
+
+
+def best_checkpoint_dir(cfg: dict[str, Any]) -> Path:
+    return run_dir(cfg) / "best"
+
+
+def results_path(cfg: dict[str, Any]) -> Path:
+    return Path(cfg["output"]["results_path"])
 
 
 def save_resolved_config(cfg: dict[str, Any]) -> Path:

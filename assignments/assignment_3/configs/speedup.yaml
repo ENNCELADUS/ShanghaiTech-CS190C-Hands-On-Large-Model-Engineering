@@ -52,7 +52,7 @@ deepspeed:
   offload_param: false
 
 generation:
-  max_new_tokens: 256
+  max_new_tokens: 128
   do_sample: false
   temperature: 1.0
   top_p: 1.0

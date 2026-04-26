@@ -28,7 +28,32 @@ def test_start_config_has_required_assignment_contract() -> None:
     assert cfg["generation"]["do_sample"] is False
 
 
-def test_speedup_config_uses_more_gpu_memory_friendly_settings() -> None:
+def test_speedup_config_is_controlled_against_completed_start_baseline() -> None:
+    start_cfg = load_config("configs/start.yaml")
+    speedup_cfg = load_config("configs/speedup.yaml")
+
+    validate_config(speedup_cfg)
+    assert speedup_cfg["data"] == start_cfg["data"]
+    assert speedup_cfg["lora"] == start_cfg["lora"]
+    assert speedup_cfg["distributed"] == start_cfg["distributed"]
+    assert speedup_cfg["deepspeed"] == start_cfg["deepspeed"]
+
+    assert speedup_cfg["model"] | {"gradient_checkpointing": True} == start_cfg["model"]
+
+    controlled_training_changes = {"validation_interval_steps", "save_interval_steps"}
+    for key, value in start_cfg["training"].items():
+        if key not in controlled_training_changes:
+            assert speedup_cfg["training"][key] == value
+
+    assert (
+        speedup_cfg["training"]["micro_batch_size"]
+        * speedup_cfg["training"]["gradient_accumulation_steps"]
+        == start_cfg["training"]["micro_batch_size"]
+        * start_cfg["training"]["gradient_accumulation_steps"]
+    )
+
+
+def test_speedup_config_uses_throughput_oriented_settings() -> None:
     cfg = load_config("configs/speedup.yaml")
 
     validate_config(cfg)
@@ -38,6 +63,7 @@ def test_speedup_config_uses_more_gpu_memory_friendly_settings() -> None:
     assert cfg["training"]["gradient_accumulation_steps"] == 64
     assert cfg["training"]["validation_interval_steps"] == 500
     assert cfg["training"]["save_interval_steps"] == 500
+    assert cfg["generation"]["max_new_tokens"] == 128
 
 
 def test_speedup_config_writes_to_distinct_output_locations() -> None:

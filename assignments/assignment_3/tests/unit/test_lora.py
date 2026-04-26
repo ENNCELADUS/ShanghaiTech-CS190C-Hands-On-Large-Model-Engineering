@@ -37,6 +37,18 @@ def test_lora_linear_preserves_output_shape_and_freezes_base() -> None:
     assert wrapped.lora_b.weight.requires_grad is True
 
 
+def test_lora_linear_matches_base_dtype_for_bf16_generation() -> None:
+    base = nn.Linear(4, 3, bias=False, dtype=torch.bfloat16)
+    wrapped = LoRALinear(base, r=2, alpha=4, dropout=0.0)
+    x = torch.randn(5, 4, dtype=torch.bfloat16)
+
+    output = wrapped(x)
+
+    assert output.dtype is torch.bfloat16
+    assert wrapped.lora_a.weight.dtype is torch.bfloat16
+    assert wrapped.lora_b.weight.dtype is torch.bfloat16
+
+
 def test_inject_lora_replaces_only_target_modules() -> None:
     model = TinyBlock()
 

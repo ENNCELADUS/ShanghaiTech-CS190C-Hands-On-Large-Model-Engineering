@@ -21,8 +21,20 @@ class LoRALinear(nn.Module):
         self.alpha = alpha
         self.scaling = alpha / r
         self.dropout = nn.Dropout(dropout)
-        self.lora_a = nn.Linear(base.in_features, r, bias=False)
-        self.lora_b = nn.Linear(r, base.out_features, bias=False)
+        self.lora_a = nn.Linear(
+            base.in_features,
+            r,
+            bias=False,
+            device=base.weight.device,
+            dtype=base.weight.dtype,
+        )
+        self.lora_b = nn.Linear(
+            r,
+            base.out_features,
+            bias=False,
+            device=base.weight.device,
+            dtype=base.weight.dtype,
+        )
 
         for parameter in self.base.parameters():
             parameter.requires_grad = False

@@ -61,19 +61,30 @@ export UV_CACHE_DIR="${UV_CACHE_DIR:-${PWD}/.uv-cache}"
 export TRITON_CACHE_DIR="${TRITON_CACHE_DIR:-/tmp/${USER}/assignment3-triton-cache}"
 export PYTORCH_CUDA_ALLOC_CONF="${PYTORCH_CUDA_ALLOC_CONF:-expandable_segments:True}"
 
-mapfile -t CONFIG_OUTPUTS < <(
-  PYTHONPATH="${PWD}/src" "${PYTHON_BIN}" -c '
+USER_CHECKPOINT_DIR="${CHECKPOINT_DIR:-}"
+USER_RESULTS_PATH="${RESULTS_PATH:-}"
+USER_RUN_TRAIN="${RUN_TRAIN:-}"
+
+refresh_config_outputs() {
+  local config_path="$1"
+  mapfile -t CONFIG_OUTPUTS < <(
+    PYTHONPATH="${PWD}/src" "${PYTHON_BIN}" -c '
 from config import best_checkpoint_dir, load_config, results_path
 import sys
 
 cfg = load_config(sys.argv[1])
 print(best_checkpoint_dir(cfg))
 print(results_path(cfg))
-' "${CONFIG_PATH}"
-)
+print(1 if cfg.get("run", {}).get("train", True) else 0)
+' "${config_path}"
+  )
 
-CHECKPOINT_DIR="${CHECKPOINT_DIR:-${CONFIG_OUTPUTS[0]}}"
-RESULTS_PATH="${RESULTS_PATH:-${CONFIG_OUTPUTS[1]}}"
+  CHECKPOINT_DIR="${USER_CHECKPOINT_DIR:-${CONFIG_OUTPUTS[0]}}"
+  RESULTS_PATH="${USER_RESULTS_PATH:-${CONFIG_OUTPUTS[1]}}"
+  RUN_TRAIN="${USER_RUN_TRAIN:-${CONFIG_OUTPUTS[2]}}"
+}
+
+refresh_config_outputs "${CONFIG_PATH}"
 
 detect_cuda_device_count() {
   local count
@@ -132,6 +143,17 @@ else
   echo "Launching DeepSpeed with --num_gpus ${DEEPSPEED_NUM_GPUS}"
 fi
 
-"${PYTHON_BIN}" -m deepspeed.launcher.runner "${DEEPSPEED_LAUNCH_ARGS[@]}" src/train.py --config "${CONFIG_PATH}" "$@"
+if [[ "${RUN_TRAIN}" == "1" || "${RUN_TRAIN}" == "true" || "${RUN_TRAIN}" == "True" ]]; then
+  "${PYTHON_BIN}" -m deepspeed.launcher.runner "${DEEPSPEED_LAUNCH_ARGS[@]}" src/train.py --config "${CONFIG_PATH}" "$@"
+else
+  echo "Skipping training because RUN_TRAIN=${RUN_TRAIN}; evaluating ${CHECKPOINT_DIR}"
+fi
+
+refresh_config_outputs "${CONFIG_PATH}"
+if [[ ! -f "${CHECKPOINT_DIR}/adapter.pt" ]]; then
+  echo "Expected checkpoint adapter was not found: ${CHECKPOINT_DIR}/adapter.pt" >&2
+  echo "Training did not produce the configured best checkpoint; check the training log before evaluation." >&2
+  exit 1
+fi
 
 "${PYTHON_BIN}" src/evaluate.py --config "${CONFIG_PATH}" --checkpoint "${CHECKPOINT_DIR}" --output "${RESULTS_PATH}" "$@"

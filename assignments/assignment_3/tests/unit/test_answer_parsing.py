@@ -9,6 +9,27 @@ def test_parse_prefers_hash_answer() -> None:
     assert parse_final_answer(output) == "12"
 
 
+def test_parse_recovers_answer_when_repeated_hash_tail_is_truncated() -> None:
+    output = (
+        "120 raspberries + 67 raspberries = <<120+67=187>>187 raspberries\n"
+        "#### 187\n"
+        "#### 187\n"
+        "#### 18"
+    )
+
+    assert parse_final_answer(output) == "187"
+
+
+def test_parse_recovers_answer_when_final_hash_is_a_prefix_of_previous_number() -> None:
+    output = (
+        "His car payment is $500 and he made $750 so he has "
+        "750-500 = $<<750-500=250>>250\n"
+        "#### 25"
+    )
+
+    assert parse_final_answer(output) == "250"
+
+
 def test_parse_handles_commas_currency_and_decimals() -> None:
     output = "The final cost is $1,200.00.\n#### $1,200.00"
 

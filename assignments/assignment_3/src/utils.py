@@ -4,6 +4,7 @@ import json
 import os
 import random
 import re
+from collections import Counter
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
 from typing import Any, Iterable
@@ -55,10 +56,29 @@ def clean_numeric_text(value: str) -> str:
     return value.strip().replace("$", "").replace(",", "")
 
 
+def _repair_truncated_hash_answer(text: str, hash_match: re.Match[str]) -> str:
+    candidate = clean_numeric_text(hash_match.group(1))
+    previous_numbers = list(NUMBER_PATTERN.finditer(text[: hash_match.start()]))
+    if not previous_numbers:
+        return candidate
+
+    previous = clean_numeric_text(previous_numbers[-1].group(0))
+    comparable_candidate = candidate.lstrip("+")
+    comparable_previous = previous.lstrip("+")
+    if comparable_previous.startswith(comparable_candidate) and len(comparable_previous) > len(comparable_candidate):
+        return previous
+    return candidate
+
+
 def parse_final_answer(text: str) -> str | None:
-    hash_matches = HASH_ANSWER_PATTERN.findall(text)
+    hash_matches = list(HASH_ANSWER_PATTERN.finditer(text))
     if hash_matches:
-        return clean_numeric_text(hash_matches[-1])
+        repaired_answers = [_repair_truncated_hash_answer(text, match) for match in hash_matches]
+        counts = Counter(repaired_answers)
+        max_count = max(counts.values())
+        for answer in reversed(repaired_answers):
+            if counts[answer] == max_count:
+                return answer
 
     matches = NUMBER_PATTERN.findall(text)
     if not matches:

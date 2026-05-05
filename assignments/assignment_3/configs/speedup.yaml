@@ -34,8 +34,8 @@ training:
   epochs: 3
   learning_rate: 2.0e-4
   weight_decay: 0.0
-  micro_batch_size: 1
-  gradient_accumulation_steps: 64
+  micro_batch_size: 4
+  gradient_accumulation_steps: 16
   max_length: 1024
   max_grad_norm: 1.0
   validation_interval_steps: 500
@@ -52,12 +52,15 @@ deepspeed:
   offload_param: false
 
 generation:
-  max_new_tokens: 128
+  max_new_tokens: 256
   do_sample: false
   temperature: 1.0
   top_p: 1.0
 
 output:
   output_dir: outputs
-  run_name: qwen25_7b_lora_gsm8k_speedup_stage3
-  results_path: outputs/qwen25_7b_lora_gsm8k_speedup_stage3/results.jsonl
+  run_name: qwen25_7b_lora_gsm8k_speedup
+  results_path: outputs/qwen25_7b_lora_gsm8k_speedup/results.jsonl
+
+run:
+  train: false

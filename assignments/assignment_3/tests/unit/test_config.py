@@ -40,7 +40,12 @@ def test_speedup_config_is_controlled_against_completed_start_baseline() -> None
 
     assert speedup_cfg["model"] | {"gradient_checkpointing": True} == start_cfg["model"]
 
-    controlled_training_changes = {"validation_interval_steps", "save_interval_steps"}
+    controlled_training_changes = {
+        "micro_batch_size",
+        "gradient_accumulation_steps",
+        "validation_interval_steps",
+        "save_interval_steps",
+    }
     for key, value in start_cfg["training"].items():
         if key not in controlled_training_changes:
             assert speedup_cfg["training"][key] == value
@@ -59,11 +64,12 @@ def test_speedup_config_uses_throughput_oriented_settings() -> None:
     validate_config(cfg)
     assert cfg["deepspeed"]["zero_stage"] == 3
     assert cfg["model"]["gradient_checkpointing"] is False
-    assert cfg["training"]["micro_batch_size"] == 1
-    assert cfg["training"]["gradient_accumulation_steps"] == 64
+    assert cfg["training"]["micro_batch_size"] == 4
+    assert cfg["training"]["gradient_accumulation_steps"] == 16
     assert cfg["training"]["validation_interval_steps"] == 500
     assert cfg["training"]["save_interval_steps"] == 500
-    assert cfg["generation"]["max_new_tokens"] == 128
+    assert cfg["generation"]["max_new_tokens"] == 256
+    assert cfg["run"]["train"] is False
 
 
 def test_speedup_config_writes_to_distinct_output_locations() -> None:
@@ -72,7 +78,7 @@ def test_speedup_config_writes_to_distinct_output_locations() -> None:
 
     assert best_checkpoint_dir(speedup_cfg) != best_checkpoint_dir(start_cfg)
     assert results_path(speedup_cfg) != results_path(start_cfg)
-    assert results_path(speedup_cfg) == Path("outputs/qwen25_7b_lora_gsm8k_speedup_stage3/results.jsonl")
+    assert results_path(speedup_cfg) == Path("outputs/qwen25_7b_lora_gsm8k_speedup/results.jsonl")
 
 
 def test_apply_overrides_parses_nested_values() -> None:

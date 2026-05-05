@@ -99,7 +99,7 @@ def gathered_lora_parameters(model: nn.Module) -> Iterator[None]:
         yield
         return
 
-    with gathered_parameters(parameters, modifier_rank=0):
+    with gathered_parameters(parameters, modifier_rank=None):
         yield
 
 

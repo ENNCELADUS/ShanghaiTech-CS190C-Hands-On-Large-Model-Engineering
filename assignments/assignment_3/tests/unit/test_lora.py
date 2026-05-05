@@ -123,7 +123,7 @@ def test_save_lora_checkpoint_gathers_deepspeed_zero3_partitioned_lora(monkeypat
             self.modifier_rank = modifier_rank
 
         def __enter__(self):
-            assert self.modifier_rank == 0
+            assert self.modifier_rank is None
             assert self.parameters
             gathered["active"] = True
 
@@ -143,6 +143,38 @@ def test_save_lora_checkpoint_gathers_deepspeed_zero3_partitioned_lora(monkeypat
     assert checkpoint["metadata"] == {"step": 1}
     for name, expected_tensor in expected_state.items():
         assert torch.equal(checkpoint["lora_state_dict"][name], expected_tensor)
+
+
+def test_save_lora_checkpoint_gathers_read_only_without_modifier_rank(monkeypatch, tmp_path) -> None:
+    source = TinyBlock()
+    inject_lora(source, target_modules=["q_proj"], r=2, alpha=4, dropout=0.0)
+    for name, parameter in source.named_parameters():
+        if ".lora_" in name:
+            parameter.ds_id = 0
+
+    class FakeGatheredParameters:
+        def __init__(self, parameters, modifier_rank=None) -> None:
+            self.parameters = list(parameters)
+            self.modifier_rank = modifier_rank
+
+        def __enter__(self):
+            assert self.parameters
+            return None
+
+        def __exit__(self, exc_type, exc, tb):
+            if self.modifier_rank is not None:
+                raise AssertionError("read-only checkpoint save must not repartition as updated")
+            return None
+
+    monkeypatch.setitem(
+        sys.modules,
+        "deepspeed",
+        SimpleNamespace(zero=SimpleNamespace(GatheredParameters=FakeGatheredParameters)),
+    )
+
+    save_lora_checkpoint(source, tmp_path / "checkpoint", {"step": 1})
+
+    assert (tmp_path / "checkpoint" / "adapter.pt").exists()
 
 
 def test_build_model_uses_dtype_kwarg_and_enables_input_grads(monkeypatch, tmp_path) -> None:

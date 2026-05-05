@@ -1,45 +1,68 @@
 # Assignment 3: Manual LoRA Fine-Tuning for Qwen2.5-7B on GSM8K
 
-This repository implements a minimal PyTorch/DeepSpeed scaffold for Assignment 3. It manually injects LoRA adapters into `Qwen/Qwen2.5-7B`, trains only on the `openai/gsm8k` train split, and evaluates on the provided `gsm8k_val.jsonl`.
+This repository implements LoRA manually for `Qwen/Qwen2.5-7B` and fine-tunes it on the `openai/gsm8k` training split. Evaluation is performed only on the provided `gsm8k_val.jsonl` file.
 
-## Run
+## Final Result
+
+The submitted speedup run achieves **0.7700 accuracy** on `gsm8k_val.jsonl`.
+
+The final prediction file required by the assignment is:
+
+- `results.jsonl`
+
+Each line contains `question`, `ground_truth`, `model_output`, `parsed_answer`, and `is_correct`.
+
+## Speedup Experiment
+
+The final run used `configs/speedup.yaml` and `scripts/run_hpc_speedup.sh`.
+
+| Item | Value |
+| --- | --- |
+| Base model | `Qwen/Qwen2.5-7B` |
+| Local model path | `models/Qwen2.5-7B` |
+| Dataset | `openai/gsm8k`, train split only |
+| Validation file | `gsm8k_val.jsonl` |
+| Hardware | 1 HPC node, 4 x NVIDIA A40 GPUs, 48 GB per GPU |
+| Distributed backend | DeepSpeed ZeRO stage 3 |
+| Precision | bfloat16 |
+| Epochs | 3 |
+| Learning rate | `2.0e-4` |
+| Weight decay | `0.0` |
+| Max sequence length | 1024 |
+| Micro batch size per GPU | 4 |
+| Gradient accumulation steps | 16 |
+| World size | 4 |
+| Effective train batch size | 256 |
+| Generation | greedy decoding, `max_new_tokens=256` |
+
+LoRA hyperparameters:
+
+| Parameter | Value |
+| --- | --- |
+| Rank `r` | 16 |
+| Alpha | 32 |
+| Dropout | 0.05 |
+| Target modules | `q_proj`, `k_proj`, `v_proj`, `o_proj`, `gate_proj`, `up_proj`, `down_proj` |
+
+The speedup configuration keeps the same effective batch size as the starting run, but increases per-GPU micro batch size from 1 to 4 and reduces gradient accumulation from 64 to 16. 
+
+## Comparison
+
+| Run | Config | Accuracy | Throughput observed in Slurm log |
+| --- | --- | ---: | ---: |
+| Start | `configs/start.yaml` | 0.7100 | about 0.917 samples/sec |
+| Speedup | `configs/speedup.yaml` | 0.7700 | about 4.78 samples/sec |
+
+## Running
+
+Install dependencies:
 
 ```bash
 uv sync --python 3.11
-bash scripts/run_hpc.sh
 ```
 
-For local tests:
+Run the speedup experiment on the HPC cluster:
 
 ```bash
-uv run pytest
+bash scripts/run_hpc_speedup.sh
 ```
-
-The full pipeline trains adapters, validates during training, evaluates the best adapter, and writes `results.jsonl` at the repository root.
-
-## Configuration
-
-All default parameters live in `configs/start.yaml`.
-
-- Base model: `Qwen/Qwen2.5-7B`
-- Local model path, if downloaded: `models/Qwen2.5-7B`
-- Local GSM8K path, if downloaded: `data/gsm8k`
-- LoRA: `r=16`, `alpha=32`, `dropout=0.05`
-- LoRA targets: `q_proj`, `k_proj`, `v_proj`, `o_proj`, `gate_proj`, `up_proj`, `down_proj`
-- Training: `epochs=3`, `micro_batch_size=1`, `gradient_accumulation_steps=64`, `learning_rate=2e-4`, `max_length=1024`
-- Backend: Microsoft DeepSpeed, ZeRO stage 3
-- Generation: deterministic decoding with `do_sample=false`
-
-Temporary parameter changes can be passed through the single script:
-
-```bash
-bash scripts/run_hpc.sh --set training.learning_rate=1e-4 --set lora.r=32
-```
-
-## Results
-
-Final accuracy: `TBD after full HPC run`
-
-Hardware used: `TBD after full HPC run`
-
-The final submission must include this README updated with the real accuracy and hardware, plus root-level `results.jsonl`.
